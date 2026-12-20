@@ -44,9 +44,28 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/node_modules/.vite/
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.ruff_cache/
+.tox/
+.nox/
+*.log
+*.tmp
+*.temp
 
 # IDE and operating system files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+
+# These checkpoints are required by the deployed inference service.
+!backend/results/
+backend/results/**
+!backend/results/unet_syntax_improved.pth
+!backend/results/attention_unet_stenosis_v4.pth

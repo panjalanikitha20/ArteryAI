@@ -1,0 +1,413 @@
+======================================================================
+ARTERYAI - PROJECT AND WORKFLOW GUIDE
+Team handout | Local research/demo prototype
+======================================================================
+
+WHY THIS DOCUMENT EXISTS
+----------------------------------------------------------------------
+This guide explains the project from the user's first login through
+analysis, saved results, and report review. It is intended to help each
+team member understand how their assigned part connects to the whole
+system and explain it consistently during a demonstration.
+
+IMPORTANT SAFETY AND SCOPE
+----------------------------------------------------------------------
+ArteryAI is a research/demo software prototype. It is not a medical
+device, is not clinically validated, and must not be used to diagnose,
+triage, or guide treatment. The stenosis percentages, severity labels,
+localization candidates, model maps, and pixel measurements are
+experimental outputs. Always call them estimates or model predictions,
+not findings or clinical measurements.
+
+The running local application accepts decoded PNG/JPG/JPEG 2D images.
+It does not currently provide DICOM or 3D scan processing. The local
+ARCADE dataset is not included in the repository. Follow its license
+and data-governance requirements before obtaining or sharing it.
+
+1. PROJECT IN ONE MINUTE
+----------------------------------------------------------------------
+ArteryAI combines:
+  * A React web interface for sign-in, cases, scan upload, and review.
+  * A FastAPI backend for authentication, case/image records, inference,
+    result retrieval, and report generation.
+  * Two trained segmentation networks: Syntax U-Net and Attention U-Net
+    V4.
+  * Local SQLite data storage and local image/artifact files.
+
+For a selected case and PNG/JPEG frame, a user can run Syntax-only,
+Stenosis-only, or Combined analysis. The service stores the input, makes
+one or both model predictions, derives image overlays and research
+geometry/candidate outputs where available, and saves an analysis record.
+Users can return to the case later to view saved analyses and download a
+PDF or data report.
+
+2. MAIN SOFTWARE COMPONENTS
+----------------------------------------------------------------------
+FRONTEND
+  React 19, Vite, React Router, Axios, Tailwind CSS.
+  Main screens: Login/Register, Dashboard, Case History, Create Case,
+  Upload Scan, Case Details, and Preprocessing Status.
+
+BACKEND
+  Python, FastAPI, Pydantic, SQLAlchemy, SQLite.
+  Main API registration is in backend/app/main.py. The app includes
+  versioned authentication, case, dashboard, image, and analysis routes.
+  Interactive local API documentation is available at /docs.
+
+IMAGE AND MODEL PROCESSING
+  PyTorch runs the loaded Syntax U-Net and Attention U-Net V4
+  checkpoints. OpenCV and NumPy handle image decoding, masks, overlays,
+  components, and probability images. SciPy/scikit-image/NetworkX-related
+  helpers support experimental centerline and branch geometry work.
+
+LOCAL STORAGE
+  Default database: backend/data/artery_segmentation.db
+  Uploaded scans: backend/data/uploads/<user>/<case>/
+  Per-analysis outputs: backend/data/results/<user>/<case>/<analysis>/
+  Runtime checkpoints expected by the app:
+    backend/results/unet_syntax_improved.pth
+    backend/results/attention_unet_stenosis_v4.pth
+
+The database stores users, cases, image metadata, analysis status and
+summary, segmentation rows, geometry rows, and stenosis rows. Image and
+result paths point to local files. Back up the database, uploads, and
+results together.
+
+3. END-TO-END USER WORKFLOW
+----------------------------------------------------------------------
+STEP A - START THE LOCAL SERVICES
+  Start the FastAPI backend and the Vite frontend in separate terminals.
+  The backend launcher uses the project virtual environment when present,
+  creates a local signing key if needed, initializes the SQLite database,
+  and binds the API to 127.0.0.1:8000. Vite normally serves on
+  127.0.0.1:5173. See the startup commands in section 10.
+
+STEP B - REGISTER OR SIGN IN
+  The backend stores a password hash, not the plain-text password.
+  Login creates a short-lived access token and a refresh token. The
+  frontend attaches the access token to API requests and can refresh an
+  expired session. Protected routes and API calls require a valid user.
+  The backend checks that the signed-in user owns the case before
+  returning or changing its data.
+
+STEP C - CREATE A CASE
+  A case is a research record with a name and optional modality, target
+  vessel, description, and notes. The case is stored in SQLite and is
+  owned by the account that created it. Dashboard and Case History show
+  the user's cases and their latest saved analysis/status.
+
+STEP D - SELECT CASE, ANALYSIS MODE, AND IMAGE
+  In Upload Scan, choose a case, then one of:
+    syntax   - Syntax U-Net artery-structure segmentation.
+    stenosis - Attention U-Net V4 stenosis-region prediction, with
+               best-effort Syntax-derived geometry if that checkpoint
+               is also available.
+    combined - both networks on the same scan, plus their corresponding
+               available post-processing and candidate outputs.
+  Select a PNG/JPG/JPEG image. The backend validates extension and actual
+  decoded image format, non-empty content, dimensions, and size. Current
+  limits are 25 MiB, 8192 pixels per dimension, and 40 million total
+  pixels. DICOM/TIFF are not accepted.
+
+STEP E - SAVE THE IMAGE, THEN RUN ANALYSIS
+  The frontend first posts the file to the selected case's image endpoint.
+  The backend stores it beneath the user's/case's upload folder and
+  records its original name, format, size, dimensions, and path in SQLite.
+  The frontend then starts analysis using the new image ID and selected
+  model type.
+
+  The analysis endpoint checks ownership and file availability, creates a
+  "processing" analysis record, and invokes the persistent-analysis
+  service. Successful results are recorded as "completed" with timestamps,
+  a JSON presentation summary, artifact paths, and relational result rows.
+  The case status changes to Completed. If inference or saving fails,
+  the analysis is marked failed, the API reports an error, and partial
+  analysis output files are cleaned up. A failed operation is not
+  represented as a successful result.
+
+STEP F - REVIEW AND EXPORT
+  Upload Scan displays the original image, masks/overlays, probability
+  image when available, candidate localization, preprocessing stages,
+  and research geometry summary. Case Details can retrieve earlier
+  analyses, show saved artifacts, expose geometry results, and request a
+  PDF report. The stenosis report can also be exported as CSV or JSON
+  from the relevant results UI.
+
+  Artifact endpoints are protected by the same case-ownership checks.
+  The PDF is generated from saved case/analysis data when requested.
+  Grad-CAM is an optional additional request on a completed analysis;
+  the user selects/re-uploads an image for that operation.
+
+4. WHAT THE MODELS DO
+----------------------------------------------------------------------
+COMMON IMAGE PREPARATION
+  The inference code reads the image as a single-channel grayscale frame.
+  It converts uint8 intensities to float32 and divides values by 255,
+  giving a model input range of [0, 1]. A batch and channel dimension are
+  added. The currently described inference preparation does not apply
+  CLAHE or denoising. The model runs with PyTorch in evaluation mode and
+  inference without gradient tracking.
+
+  Each network returns per-pixel logits. A sigmoid converts them to a
+  probability-like map. A configured threshold converts that map into a
+  binary mask, and the map is resized to the source dimensions if needed.
+  These probabilities are model scores, not calibrated clinical
+  confidence values.
+
+SYNTAX U-NET
+  The Syntax model is a U-Net encoder/decoder. Convolution blocks learn
+  image features; pooling reduces spatial resolution in the encoder;
+  transposed convolutions restore resolution in the decoder. Skip
+  connections carry high-resolution encoder features into corresponding
+  decoder stages. The output is a one-channel pixel map.
+
+  The application checkpoint is unet_syntax_improved.pth. The inference
+  threshold in backend/app/services/segmentation.py is 0.50. Its result
+  is an estimated artery/vessel structure mask, not a tracing guaranteed
+  to be anatomically correct.
+
+ATTENTION U-NET V4
+  Attention U-Net uses a similar encoder/decoder, with attention gates
+  applied to skip features. The gates weight relevant spatial features
+  before they are joined into the decoder. This project loads the V4
+  checkpoint attention_unet_stenosis_v4.pth and thresholds its map at
+  0.20. The output is a predicted stenosis-region mask, not an
+  independently verified diagnosis.
+
+5. THREE INTEGRATED ANALYSIS MODES
+----------------------------------------------------------------------
+A. SYNTAX-ONLY
+  1. Load and normalize the image as grayscale.
+  2. Run Syntax U-Net and create its probability map and thresholded mask.
+  3. Save the Syntax mask, probability image, original-image overlay, and
+     preprocessing views.
+  4. Clean small mask gaps/noise and remove connected components below
+     the configured minimum area.
+  5. Skeletonize the cleaned mask to estimate a centerline.
+  6. Estimate branches and pixel diameters from a distance transform.
+  7. Derive an experimental narrowing report when branches are long
+     enough for local reference comparison.
+  8. Persist output files and database records.
+
+B. STENOSIS-ONLY
+  1. Run Attention U-Net V4 and save its probability map, binary mask,
+     overlay, and cleaned mask.
+  2. Find connected components in the predicted mask; very small regions
+     are filtered (minimum area 10 pixels for candidate extraction).
+  3. Summarize candidate bounding boxes, centroids, pixel area, mean
+     probability, and maximum probability; create a localized preview.
+  4. The backend also tries to run Syntax U-Net to supply optional vessel
+     geometry. If the Syntax checkpoint is absent, stenosis inference can
+     still proceed, but Syntax-derived centerline/narrowing results are
+     unavailable. If the stenosis checkpoint is absent, this analysis
+     cannot run.
+
+  Important wording: "Stenosis-only" selects the stenosis prediction
+  workflow, but Syntax may also run as an optional support model for
+  geometry. Candidate localization comes from the stenosis prediction;
+  the pixel narrowing report, when present, is derived from the Syntax
+  vessel mask.
+
+C. COMBINED
+  1. Run Syntax U-Net and Attention U-Net V4 on the same image within one
+     saved analysis.
+  2. Save two separate masks, probability maps, and overlays.
+  3. Run Syntax-derived post-processing, centerline, branch-diameter, and
+     experimental narrowing calculations.
+  4. Run stenosis-mask cleanup, connected-component candidate extraction,
+     and candidate localization.
+  5. Persist results together under one analysis ID, while retaining
+     which model produced each output.
+
+  Combined does NOT mean the two masks are mathematically fused into a
+  single output. It means both models run and their separate predictions
+  and related outputs are presented together.
+
+6. GEOMETRY AND EXPERIMENTAL ESTIMATES
+----------------------------------------------------------------------
+POST-PROCESSING
+  The current helper applies a small morphological closing operation and
+  removes connected components smaller than 20 pixels by default. It
+  reports component boxes, centroids, and foreground pixel changes.
+
+CENTERLINE AND DIAMETER
+  A skeletonization step reduces a binary vessel mask to a one-pixel-wide
+  centerline. The Euclidean distance transform estimates the distance
+  from mask pixels to the nearest background. At centerline points,
+  diameter is approximated as twice that distance. Branch profiles use
+  the same pixel-based distance-transform concept.
+
+NARROWING
+  For sufficiently long branch profiles, the code median-smooths
+  diameter values and compares a local minimum with left/right reference
+  windows. It estimates percent narrowing and attaches a reference-quality
+  label. Branches with too few profile points or invalid values can be
+  skipped. Severity bands (normal, mild, moderate, severe, critical) are
+  explicitly provisional and not clinical criteria.
+
+  No physical calibration is included: pixels are not millimetres. Image
+  scale, projection, acquisition conditions, annotation uncertainty,
+  and model error all limit interpretation. These figures are engineering
+  outputs only.
+
+GRAD-CAM
+  Grad-CAM is optional and experimental. It creates a heatmap and overlay
+  associated with the Attention U-Net; it is not proof of causal
+  reasoning or clinical explainability.
+
+7. SAVED RECORDS AND RESULT LIFECYCLE
+----------------------------------------------------------------------
+Primary database entities:
+  User              account identity and hashed password
+  RefreshToken      hashed/revocable refresh token metadata
+  Case              owner, case details, status, timestamps
+  UploadedImage     case link and safe local image metadata/path
+  Analysis          model choice, status/timestamps, JSON summary/errors
+  SegmentationResult model, mask/probability paths, dimensions/count
+  GeometryResult    centerline/branch measurement data and units
+  StenosisResult    experimental percentage/category metadata
+
+An analysis has a stable ID, so a case may retain multiple runs and users
+can select earlier analyses in Case Details. Images and artifacts are
+stored as files; SQLite stores their paths and structured result data.
+The image/artifact APIs check ownership before serving files.
+
+Typical state transition:
+  Case created -> image uploaded -> analysis processing ->
+  completed (or failed) -> case/history/report review.
+
+8. USER-INTERFACE NOTE: PREPROCESSING STATUS
+----------------------------------------------------------------------
+The Preprocessing Status screen includes a "Process Next Stage" control
+intended to simulate status progression. It is not the actual model
+execution pipeline, and the current local case API rejects its update
+because preprocessingStage is not a supported case field. Do not rely on
+that control during a demo. The actual upload endpoint performs grayscale
+decoding and normalization, then calls the model(s) and persists the
+result. Do not present the stage control as CLAHE/denoising or as a
+backend image transformation.
+
+The actual saved preprocessing view shows original, grayscale,
+normalized, and model-input representations. The API's documented
+preprocessing metadata says contrast enhancement and denoising are not
+applied in this inference workflow.
+
+9. TRAINING, EVALUATION, AND RESEARCH SCRIPTS
+----------------------------------------------------------------------
+The repository includes model-training variants, evaluation scripts,
+visual inspection, annotation/mask alignment checks, dataset analysis,
+threshold comparisons, geometry tests, and stenosis experiments. These
+are the research/development workflow around the application, not
+necessarily user-facing app features.
+
+For example, the root train_unet.py defines an ARCADE image/mask dataset,
+normalizes grayscale images, uses BCE plus Dice loss, trains a U-Net, and
+saves a state-dict checkpoint. The app loads a pre-existing checkpoint
+for inference; it does not train a model during a scan upload.
+
+The project also contains multiple Attention U-Net versions and
+stenosis classifier/YOLO experiments. Those scripts and outputs should
+not be described as the current integrated UI workflow unless a specific
+script is deliberately run and verified. The included ARCADE dataset is
+not part of the project distribution. Check dataset provenance,
+annotations, train/validation/test splits, and licenses before repeating
+training or sharing data.
+
+The backend directory also contains older standalone analysis and
+geometry route modules under /api/analysis. The integrated app registers
+the current auth, users, cases, dashboard, images, and persistent
+case-analysis routers from backend/app/main.py; do not assume every
+standalone/backup route is active in the web application.
+
+The repository README records backend tests, Python compilation, and a
+frontend production build as passing at the time it was written, with
+frontend lint warnings and no full manual browser verification of every
+screen. Before presenting, run the app on the demo machine and verify the
+specific workflow and checkpoints you plan to show.
+
+10. LOCAL STARTUP AND DEMO PATH
+----------------------------------------------------------------------
+Prerequisites: Windows 10/11, Python 3.10+, Node.js 20.19+ or 22.12+.
+Install dependencies once from the repository root:
+
+  py -3 -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install --upgrade pip
+  .\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+  Push-Location frontend
+  npm ci
+  Pop-Location
+
+Terminal 1 - backend (from repository root):
+  .\backend\start_local.ps1
+
+Terminal 2 - frontend (from repository root):
+  Push-Location frontend
+  npm run dev -- --host 127.0.0.1
+
+Open the Vite URL (normally http://127.0.0.1:5173). Backend:
+http://127.0.0.1:8000. API docs: http://127.0.0.1:8000/docs.
+Health check: http://127.0.0.1:8000/health. Use Ctrl+C to stop each
+foreground service.
+
+Suggested demonstration sequence:
+  1. Sign in; point out the dashboard and existing case history.
+  2. Open or create a case.
+  3. Upload one known PNG/JPEG frame and choose Syntax, Stenosis, or
+     Combined. Explain that inference is synchronous and may take time.
+  4. Compare original and model mask/overlay. Do not interpret outputs
+     clinically.
+  5. Open Case Details, select a saved analysis, inspect candidate or
+     geometry outputs, and optionally download the PDF.
+  6. Explain what data is stored locally and the limitations.
+
+Use an authorized, non-sensitive sample image for a team demo. Confirm
+both model checkpoints exist before demonstrating each model. Do not
+depend on a live DICOM feed or cloud service.
+
+11. TROUBLESHOOTING CHECKLIST
+----------------------------------------------------------------------
+Backend fails to start:
+  Confirm Python/dependencies, backend/.env signing key, and port 8000.
+  Check backend startup output and /health.
+
+Frontend cannot reach API:
+  Confirm backend is running at 127.0.0.1:8000 and Vite is using the
+  expected VITE_API_BASE_URL (default is local /api/v1).
+
+Analysis reports missing model:
+  Confirm backend/results/unet_syntax_improved.pth and/or
+  backend/results/attention_unet_stenosis_v4.pth exist. The demo app
+  expects compatible checkpoints at those paths.
+
+Upload rejected:
+  Use a real PNG, JPG, or JPEG within size and dimension limits. Filename
+  extension must match the decoded image format. DICOM and TIFF will fail.
+
+Geometry missing in Stenosis-only:
+  Stenosis prediction can work without the Syntax checkpoint, but
+  Syntax-derived geometry then cannot be produced. This is expected.
+
+Analysis marked failed:
+  Check backend logs, image decoding, checkpoint compatibility, disk
+  permissions/free space, and the stored error/status in Case Details.
+
+12. TALKING POINTS TO KEEP CONSISTENT
+----------------------------------------------------------------------
+Say: "The model predicts a pixel map/mask."
+Do not say: "The AI confirms disease."
+
+Say: "The experimental estimate is in pixels and uses provisional
+thresholds."
+Do not say: "This is a calibrated vessel diameter or clinical severity."
+
+Say: "Combined mode runs two models and stores separate outputs."
+Do not say: "The masks are fused into a final consensus mask."
+
+Say: "Preprocessing Status has a stage-control mockup that is not wired
+to model inference; actual inference starts from Upload Scan."
+Do not say: "The stage control runs CLAHE, denoising, or model inference,
+or that the current stage control reliably advances case status."
+
+======================================================================
+END OF PROJECT WORKFLOW GUIDE
+======================================================================

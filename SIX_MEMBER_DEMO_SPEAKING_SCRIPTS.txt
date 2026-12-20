@@ -1,0 +1,393 @@
+======================================================================
+ARTERYAI - SIX-MEMBER DEMONSTRATION SPEAKING SCRIPTS
+Ready-to-present sections | Use the project workflow guide for detail
+======================================================================
+
+HOW TO USE THIS HANDOUT
+----------------------------------------------------------------------
+Each person gets one focused section and a suggested screen/action.
+The scripts are written to be spoken aloud; adjust names and transitions
+to match your team. Use the same sample case/image throughout if possible.
+Do not show patient-identifying data.
+
+All six speakers should keep this statement in mind:
+ArteryAI is a research/demo prototype, not a clinically validated medical
+device. Its segmentation, localization, pixel measurements, narrowing
+percentages, and severity categories are experimental and must not be
+presented as medical diagnosis or treatment advice.
+
+======================================================================
+MEMBER 1 - SYNTAX U-NET: VESSEL SEGMENTATION WORKFLOW
+======================================================================
+
+Suggested screen:
+  Upload Scan -> choose a case -> select "Syntax Segmentation" ->
+  upload the sample image -> run -> compare the original and mask/overlay.
+
+SCRIPT
+----------------------------------------------------------------------
+"I will explain the Syntax-only workflow. Its purpose in this prototype
+is to predict the coronary vessel structure visible in a 2D angiography
+image.
+
+We start with a PNG or JPEG frame associated with a research case. The
+backend validates the uploaded file and stores the original image and
+its metadata. For inference, the image is decoded as grayscale, converted
+to floating-point values, and normalized by dividing by 255. This gives
+the network one image channel with values from zero to one.
+
+The Syntax model is a U-Net. In the encoder, convolution blocks learn
+features while pooling reduces the spatial size. In the decoder,
+transposed convolutions restore resolution. Skip connections pass
+fine-grained information from the encoder to the decoder, which helps
+the network produce a pixel-level output.
+
+The network returns logits. The inference code applies a sigmoid to get
+a probability-like value at each pixel, then uses a threshold of 0.50
+to make a binary mask. The application stores the mask, a probability
+image, and an overlay so we can visually compare the prediction to the
+original frame. If output size differs, the probability map is brought
+back to the source image dimensions.
+
+The saved result can also be used for experimental geometry. The code
+cleans small components, skeletonizes the mask to estimate a centerline,
+and calculates pixel-based branch diameters. It can produce an
+experimental narrowing report when enough branch profile data exists.
+These are estimates from the predicted mask, not calibrated physical
+measurements.
+
+In the demonstration, I will show the original and the Syntax overlay.
+Green regions indicate pixels classified as foreground in this view.
+The overlay is a model output and may include omissions or false
+positives; it is not a confirmed anatomical tracing. This workflow
+provides a visual research aid, not a clinical conclusion."
+
+Transition to Member 2:
+"Next, we will look at the separate Attention U-Net workflow for
+stenosis-region prediction."
+
+Key facts:
+  * Application checkpoint: backend/results/unet_syntax_improved.pth
+  * Binary-mask threshold: 0.50
+  * Model returns a pixel mask; geometry uses pixels, not millimetres.
+  * The frontend default analysis selection is Syntax.
+
+======================================================================
+MEMBER 2 - STENOSIS-ONLY: ATTENTION U-NET V4 AND CANDIDATES
+======================================================================
+
+Suggested screen:
+  Upload Scan -> select "Stenosis Segmentation" -> run -> show the
+  Attention U-Net output, probability visualization, and candidate
+  localization where available.
+
+SCRIPT
+----------------------------------------------------------------------
+"My section is the stenosis-only analysis mode. This mode uses Attention
+U-Net V4 to predict regions that the model associates with the stenosis
+segmentation task.
+
+The same validated scan-preparation path is used: a supported PNG/JPEG is
+stored with the case, read as grayscale, and normalized to the zero-to-
+one range. Attention U-Net has an encoder/decoder structure like U-Net,
+but applies attention gates to the skip features. The gates weight
+spatial features before they are passed to the decoder. The model
+produces a probability-like map, and this workflow uses a threshold of
+0.20 to create its binary mask.
+
+After inference, the backend saves the stenosis mask, probability image,
+and an overlay on the original. It then finds connected regions in the
+mask. Each region can be summarized by its bounding box, centroid, area,
+and average and maximum model score. A localized preview marks these
+candidate areas for visual review. Small regions below the candidate
+area threshold are excluded.
+
+There is an implementation detail worth explaining clearly. Even when
+we choose 'Stenosis-only', the backend may also try to run Syntax U-Net
+to provide optional vessel geometry. If the Syntax checkpoint is
+missing, Attention U-Net stenosis prediction can still complete, but
+Syntax-derived centerline and narrowing geometry will not be available.
+The stenosis mask and the Syntax vessel mask serve different purposes:
+candidate localization comes from the stenosis prediction, while the
+pixel-based vessel geometry, when present, comes from the Syntax output.
+
+During the demo, I will point out candidate regions as model-generated
+areas for review. A candidate is not a confirmed stenosis, and the
+probability map is not a calibrated clinical confidence score. We use
+this mode to show the model output and the supporting analysis pipeline,
+not to make a medical decision."
+
+Transition to Member 3:
+"The combined mode runs both prediction paths on one image and stores
+their outputs together."
+
+Key facts:
+  * Application checkpoint: backend/results/attention_unet_stenosis_v4.pth
+  * Binary-mask threshold: 0.20
+  * Minimum area for candidate extraction: 10 pixels.
+  * Syntax geometry is optional support in this mode.
+
+======================================================================
+MEMBER 3 - COMBINED ANALYSIS: TWO MODEL OUTPUTS, ONE ANALYSIS RECORD
+======================================================================
+
+Suggested screen:
+  Upload Scan -> select "Complete AI Analysis (Both Models)" -> run ->
+  compare the Syntax and Attention U-Net outputs and candidate preview.
+
+SCRIPT
+----------------------------------------------------------------------
+"I will demonstrate Combined analysis. This is useful when we want both
+the vessel-structure prediction and the stenosis-task prediction from the
+same uploaded frame.
+
+The selected case and input image go through the same validation and
+storage flow as the other modes. The backend then runs Syntax U-Net and
+Attention U-Net V4 on that image. It saves the Syntax mask and overlay
+separately from the stenosis mask and overlay, along with their
+probability images and preprocessing views.
+
+The Syntax result supports post-processing and geometry. The backend can
+close small gaps, remove small components, extract a skeleton
+centerline, estimate branch diameters in pixels, and create an
+experimental narrowing report. The Attention U-Net result supports
+stenosis candidate extraction and a localized preview. Both sets of
+outputs are saved under one analysis ID, and the database records which
+model produced each segmentation result.
+
+Combined does not blend the masks or vote between the models. There is
+no single fused mask or consensus output. The purpose is to show two
+different model predictions side by side and keep the provenance of each
+result clear. That distinction matters when we explain what a pixel map
+means.
+
+I will use the same scan and compare the two overlays. The green Syntax
+overlay represents the predicted vessel structure in this view. The
+stenosis output and candidate boxes represent the separate Attention
+U-Net result. We can then open Case Details to review the saved analysis.
+If inference or saving fails, the backend records the analysis as failed
+instead of claiming that the run completed.
+
+Like all project outputs, these are research predictions only. We should
+not interpret the candidate count, mask size, narrowing values, or
+severity labels as a clinical finding."
+
+Transition to Member 4:
+"Before model inference can happen, the app needs an authenticated user,
+a case, and a valid image. The next section covers that user-facing path."
+
+Key facts:
+  * Both model outputs are distinct and retained separately.
+  * Geometry/narrowing comes from Syntax; localization uses stenosis
+    candidates.
+  * One analysis record has both model results, not one fused prediction.
+
+======================================================================
+MEMBER 4 - SIGN-IN, CASE MANAGEMENT, AND IMAGE INTAKE
+======================================================================
+
+Suggested screen:
+  Show Login/Register, Dashboard or Case History, create/open a case,
+  then show the Upload Scan case and file selectors.
+
+SCRIPT
+----------------------------------------------------------------------
+"I will cover the application workflow that comes before analysis:
+account access, case management, and image intake.
+
+The React frontend communicates with the FastAPI backend through a
+central API client. The backend stores a password hash at registration
+and issues access and refresh tokens at login. The
+frontend attaches the access token to protected requests and can refresh
+the session when required. On the backend, protected case operations
+check that the signed-in account owns the case.
+
+A case is the record that groups the study details, uploaded images,
+analyses, and later reports. It can include a case name, imaging
+modality, target vessel, description, and notes. Dashboard and Case
+History help the user find cases and see their status.
+
+On Upload Scan, we select a case, choose an analysis mode, and select a
+PNG, JPG, or JPEG image. The backend checks both the filename and the
+decoded file, validates dimensions and size, stores the file in the
+local uploads folder, and writes image metadata to SQLite. The frontend
+then starts analysis using the returned image ID and selected model
+type.
+
+The current upload limit is 25 megabytes, with maximum dimensions of
+8192 by 8192 and 40 million total pixels. DICOM and TIFF are not
+supported. Once inference starts, the case and analysis move through
+processing to completed or failed. The system keeps a failed status if
+the model or persistence step fails.
+
+One screen needs careful wording: Preprocessing Status contains a
+'Process Next Stage' control intended as a stage simulation, but the
+current local API rejects its case update because preprocessingStage is
+not a supported field. Do not rely on that control or describe it as
+working inference. Actual inference begins from Upload Scan; the real
+model input is grayscale and normalized, and this inference path does
+not apply CLAHE or denoising.
+
+This account-and-case structure makes it possible to review saved work
+later while keeping local case access tied to the account that owns it."
+
+Transition to Member 5:
+"After segmentation, there are optional image-processing and geometry
+outputs. Their units and limitations are important."
+
+Key facts:
+  * API requests are protected; case ownership is checked.
+  * Supported formats: PNG/JPG/JPEG; no DICOM/TIFF.
+  * Preprocessing Status has an unwired stage-control mockup; use Upload
+    Scan for actual inference and do not claim it applies CLAHE.
+
+======================================================================
+MEMBER 5 - POST-PROCESSING, GEOMETRY, AND EXPLAINABILITY
+======================================================================
+
+Suggested screen:
+  Open Case Details for a completed analysis. Show post-processing,
+  centerline, experimental stenosis report, or optional Grad-CAM result.
+
+SCRIPT
+----------------------------------------------------------------------
+"My section explains the geometry and explainability outputs and, just
+as importantly, what they do not prove.
+
+The geometry workflow starts with the Syntax vessel mask. A
+post-processing step closes small gaps and removes connected components
+below a minimum area. The service can display component statistics and
+the cleaned mask. It skeletonizes that mask to create a one-pixel-wide
+centerline and uses a Euclidean distance transform to estimate local
+radius. Twice that radius is reported as an approximate diameter in
+pixels.
+
+For narrowing, the code looks at diameter profiles along extracted
+branches. It smooths those profiles and compares a local minimum with
+nearby left and right reference diameters. It can report estimated
+narrowing and a reference-quality label. The code may skip branches that
+are too short or unsuitable for this calculation. Severity categories
+use provisional threshold bands.
+
+All geometry units are pixels. The application does not record physical
+scale calibration, so pixels cannot be presented as millimetres. The
+vessel mask itself is a model prediction, and a downstream geometric
+calculation cannot remove upstream segmentation error. The report
+explicitly identifies these results as experimental and not clinically
+validated.
+
+Optional Grad-CAM produces a heatmap and overlay for a completed
+analysis, but a heatmap is not proof of the model's reasoning or
+clinical explainability. It is an experimental visualization. Case
+Details can show persisted geometry and stenosis data; the endpoints
+used by the page return saved outputs rather than recalculating the
+segmentation.
+
+In the demo, I will show one geometry visualization and point out its
+pixel units and warning. The correct interpretation is: this is an
+engineering tool for examining predicted masks and derived quantities,
+not a validated measurement or diagnosis."
+
+Transition to Member 6:
+"The final section explains where the outputs are stored, how we retrieve
+them, and what the app can export."
+
+Key facts:
+  * Centerline/diameters use the Syntax mask when available.
+  * Stenosis candidate localization comes from the Attention U-Net mask.
+  * Pixel measures are uncalibrated; severity thresholds are provisional.
+  * Grad-CAM is optional and experimental.
+
+======================================================================
+MEMBER 6 - PERSISTENCE, CASE HISTORY, REPORTING, AND LIMITS
+======================================================================
+
+Suggested screen:
+  Show Case Details, select a saved analysis, inspect model/status,
+  show an artifact, and optionally download the PDF.
+
+SCRIPT
+----------------------------------------------------------------------
+"I will close by explaining how results remain available after the
+upload page and how the application is organized.
+
+The backend uses SQLite for account, case, image metadata, analysis
+status and summary, segmentation records, geometry records, and
+experimental stenosis records. The actual uploaded images and generated
+artifacts are saved as local files. Each analysis has an ID, and its
+result files are grouped beneath the account and case folders. A case
+can therefore have multiple analysis runs, and Case Details can load a
+selected earlier run.
+
+The result summary keeps the model type, file information, preprocessing
+description, image dimensions, artifact references, and the presentation
+data used by the interface. Protected API routes verify case ownership
+before returning saved images or artifacts. If an analysis fails, it is
+marked failed and partial result files are removed where possible.
+
+On Case Details, we can select a saved analysis and inspect its model
+outputs, geometry information, and candidates. The application can
+generate a PDF from the saved analysis when requested. The report
+controls also support data exports such as CSV or JSON for the relevant
+stenosis report. These exports communicate the saved research output;
+they do not independently validate it.
+
+The repository also contains model training, dataset auditing,
+evaluation, threshold comparison, and visualization scripts. Those are
+research/development tools, separate from the normal web-app upload
+workflow. The running app loads existing checkpoints for inference; it
+does not train a network during a scan upload. The local ARCADE dataset
+is not included.
+
+To summarize the boundary of the project: it is a local research/demo
+prototype for managing cases, running existing models, visualizing
+predictions, and retaining engineering outputs. It is not a production
+clinical system, has not been clinically validated, and should not be
+used to guide patient care. Thank you."
+
+Closing transition:
+"We are happy to answer questions about the software workflow, the
+models, or the limits of the current prototype."
+
+Key facts:
+  * SQLite stores structured records; local files store scans/artifacts.
+  * Reports are generated from saved analysis data.
+  * Model training and analysis scripts are separate from routine app
+    inference.
+  * Do not claim cloud deployment, DICOM support, clinical accuracy, or
+    clinical validation.
+
+======================================================================
+OPTIONAL TEAM Q&A - SHORT, CONSISTENT ANSWERS
+======================================================================
+
+Q: Does the combined workflow merge the masks?
+A: No. It runs both models on the same image and saves separate
+   predictions and supporting outputs under one analysis.
+
+Q: Is the stenosis percentage clinically calibrated?
+A: No. It is an experimental pixel-based estimate with provisional
+   severity thresholds and no physical scale calibration.
+
+Q: What files can we upload?
+A: Decodable PNG, JPG, or JPEG 2D images within the configured size and
+   dimension limits. DICOM and TIFF are not supported.
+
+Q: Does the preprocessing screen run the network?
+A: No. Its stage control is not wired to inference, and the current API
+   rejects its unsupported status update. Real inference starts from
+   Upload Scan.
+
+Q: Is the project training while it analyzes an image?
+A: No. The app loads existing checkpoints for inference. Training and
+   evaluation scripts are separate development workflows.
+
+Q: What if a model file is missing?
+A: The selected inference requiring it fails and is not marked
+   successful. In Stenosis-only mode, missing Syntax may only remove
+   optional Syntax-derived geometry; the Attention U-Net checkpoint is
+   still required.
+
+======================================================================
+END OF SIX-MEMBER SPEAKING SCRIPTS
+======================================================================

@@ -1,0 +1,568 @@
+======================================================================
+ARTERYAI - SCREEN-BY-SCREEN PROJECT REFERENCE
+Whole application | Features, options, workflow, and demo notes
+======================================================================
+
+PURPOSE
+----------------------------------------------------------------------
+This reference describes the application from the user's first screen
+through case creation, scan analysis, results, history, and reports. It
+uses the screen-by-screen style of the supplied example but follows the
+current project code rather than assuming particular screenshot values.
+
+The page's counts, case names, image dimensions, candidate totals, model
+availability, and analysis IDs depend on the local database and files.
+Do not treat example values from old screenshots as fixed application
+outputs. This document does not divide the presentation among speakers;
+the team can use it to choose sections afterwards.
+
+IMPORTANT PROJECT SCOPE
+----------------------------------------------------------------------
+ArteryAI is a local research/demo prototype, not a medical device. It is
+not clinically validated and must not be used to diagnose or direct
+treatment. Model masks, candidate regions, probability maps, Grad-CAM,
+pixel diameters, narrowing estimates, and severity categories are
+experimental outputs only.
+
+The integrated upload workflow accepts decoded PNG, JPG, and JPEG 2D
+images. It does not accept DICOM or TIFF image files, and it does not
+process 3D images. Some case metadata choices and preprocessing-screen
+copy mention formats or processing stages that the actual upload/API
+does not support; those mismatches are called out below.
+
+----------------------------------------------------------------------
+OVERALL USER FLOW
+----------------------------------------------------------------------
+
+Register or sign in
+    -> Dashboard
+    -> Create a case, or open an existing case
+    -> Upload Scan: select a case, a model workflow, and a PNG/JPG/JPEG
+    -> Backend validates and stores the image
+    -> Selected model(s) run; results are saved under an analysis ID
+    -> Review output on Upload Scan and/or Case Details
+    -> Find cases and saved reports in Case History
+    -> Download a PDF or export the available geometry report
+
+The actual model workflow starts when the user submits Upload Scan. The
+Preprocessing Status screen is a separate status/demo page, not a step
+that prepares a scan and then launches inference.
+
+----------------------------------------------------------------------
+PART 0: SHARED APPLICATION SHELL
+----------------------------------------------------------------------
+
+1. Sidebar navigation (signed-in area)
+   The sidebar links to Dashboard, Create Case, Case History, Upload Scan,
+   and Preprocessing Status. It also shows the ArteryAI / XCA identity,
+   ARCADE 2D Angiography context, and the signed-in user's name/email.
+   The sidebar has a sign-out control. On narrow screens, a menu button
+   opens it.
+
+2. Top bar
+   The top bar shows the coronary research project title, a light/dark
+   theme toggle, Refresh Cases, a user/session display, sign-out, and a
+   Demo Mode badge when the frontend environment flag enables it.
+   Refresh Cases reloads case records and dashboard statistics.
+
+   If a Demo Mode badge is visible, check the actual frontend
+   configuration before saying whether the current records are mocked or
+   stored by the local API. The badge is conditional and its explanatory
+   copy should not replace checking the active configuration.
+
+3. Footer and protected layout
+   Dashboard pages use the shared navigation shell. A protected-route
+   wrapper requires authentication before the signed-in pages render.
+
+----------------------------------------------------------------------
+PART 1: LOGIN AND REGISTRATION
+----------------------------------------------------------------------
+
+1. Researcher Sign In
+   The form has Email Address, Password, Remember me, and Sign In to
+   Platform. Email and password are checked before the request. When
+   Remember me is selected, the email address is saved in browser storage;
+   it does not mean the password is saved. Successful login gets the
+   current profile and opens the Dashboard. API errors are displayed on
+   the page. A link opens Register new researcher.
+
+2. Forgot Password modal
+   Forgot password opens a modal asking for an email address. In the
+   current backend/auth service, password reset is not published, so the
+   request returns an error and does not send an email. The modal's
+   success copy is not an implemented reset service. Do not promise that
+   a reset link will be delivered.
+
+3. Create Researcher Account
+   The registration form has Full Name, Institutional / Research Email,
+   Password, and Confirm Password. It checks name, email format, a
+   minimum eight-character password, and matching passwords. Successful
+   registration is followed by login and navigation to the Dashboard.
+   A link returns to sign in.
+
+4. Authentication behavior
+   The backend stores a password hash. Login issues an access token and a
+   refresh token. The frontend adds the access token to protected API
+   requests and attempts token refresh when needed. Logout clears local
+   session data and revokes refresh tokens through the backend.
+
+----------------------------------------------------------------------
+PART 2: DASHBOARD
+----------------------------------------------------------------------
+
+1. Welcome and quick actions
+   The welcome panel greets the signed-in user and summarizes ArteryAI's
+   research purpose. Quick actions open Create Case and Upload Scan.
+
+2. Research Overview cards
+   These counts come from persisted case, image, and analysis records:
+     - Total Cases
+     - Uploaded Scans
+     - Completed Analyses
+     - Processing
+     - Failed Analyses
+     - Experimental Candidate Regions
+     - Available Checkpoints (out of two configured model files)
+     - Total Analyses
+     - Cases with zero candidates
+   The values change with the current account and local database. A
+   "zero candidates" count is not evidence that a case is normal.
+
+3. Analysis Activity
+   A chart summarizes recorded analysis activity by UTC day and saved
+   status. It reflects persisted analyses; it is not an accuracy or
+   clinical-outcome chart.
+
+4. Model Usage Overview
+   The overview separates recorded Syntax U-Net, Attention U-Net V4, and
+   Combined analysis runs. It can also show other/legacy workflows if
+   such records exist. Counts include saved runs as described by the UI;
+   do not interpret run counts as model performance.
+
+5. Analysis Pipeline
+   The panel summarizes persisted segmentation records, geometry
+   results, and stenosis/combined runs. These are workflow counts, not
+   segmentation-quality measures.
+
+6. Geometry Analysis Insights
+   Displays branch counts and experimental report counts from saved
+   geometry output. A visible warning explains that geometry is
+   pixel-based, experimental, and not clinically validated.
+
+7. Research Activity and Processing Summary
+   Shows completed, processing, failed, and total analyses, with status
+   proportions and stored-analysis availability.
+
+8. Model Evaluation Metrics notice
+   The dashboard explicitly says local training/evaluation evidence
+   requires reconciliation before metrics can be presented as verified
+   comparisons. Do not supply accuracy, Dice, or other performance
+   values based on an individual upload or dashboard run count.
+
+9. Recent Research Cases and Recent Analyses
+   Recent cases show ID, case name, image type, date, status, and a
+   Details action. Recent analyses show analysis ID, case, workflow,
+   status, time, and Open case. View All Cases opens Case History.
+   Retry controls appear when case or summary requests fail.
+
+----------------------------------------------------------------------
+PART 3: CREATE RESEARCH STUDY CASE
+----------------------------------------------------------------------
+
+1. Case identity and required fields
+   The server assigns the numeric case ID after save. The required case
+   name must be at least four characters in the frontend.
+
+2. Target Coronary Vessel options
+     - Left Anterior Descending (LAD)
+     - Left Circumflex Artery (LCx)
+     - Right Coronary Artery (RCA)
+     - Left Main Coronary Artery (LMCA)
+     - Bifurcation / Branch Region
+     - Full Coronary Tree (Unspecified)
+
+3. Angiography Modality options
+     - X-ray Coronary Angiography (2D XCA Frame)
+     - DICOM Cineangiography (Multi-frame X-ray)
+     - Digital Subtraction Angiogram (DSA)
+
+   IMPORTANT: These options are case metadata. Selecting DICOM
+   Cineangiography does not make the image-upload API accept DICOM.
+   Actual image upload accepts PNG, JPG, or JPEG only. The DICOM option
+   should not be presented as a supported file-ingest feature.
+
+4. Optional case information
+   Study Description and Internal Notes / Research Tags can record
+   context. Save Research Case creates the local database record and
+   navigates to its details. Cancel returns to Case History.
+
+----------------------------------------------------------------------
+PART 4: CASE HISTORY
+----------------------------------------------------------------------
+
+1. Search and status filters
+   Search matches numeric case ID, case name, or target vessel.
+   Status options are:
+     - All Statuses
+     - Created
+     - Awaiting Upload
+     - Uploaded
+     - Processing
+     - Completed
+     - Failed
+   Reset clears active filters. The page reports how many cases match
+   out of the total loaded cases.
+
+2. Case table
+   Columns include Case ID, Case Name, Target Vessel, Image Type, Date
+   Added, Status, Stenosis Report, and Actions. Report availability
+   depends on saved output; it is not guaranteed for every case.
+
+3. Row actions and available report actions
+   View Details opens Case Details. Where a stenosis report exists,
+   View Report expands it, JSON downloads the report, and CSV downloads
+   branch result rows when rows are available. The expanded report
+   contains branch-level narrowing and classification data when present.
+
+4. Empty and error states
+   With no cases, the page offers Create First Case. With filters that
+   match nothing, Clear All Filters resets them. If the API request
+   fails, a Retry button is available.
+
+----------------------------------------------------------------------
+PART 5: UPLOAD CORONARY ANGIOGRAM SCAN
+----------------------------------------------------------------------
+
+1. Select the associated case
+   A case dropdown chooses where the uploaded scan and analysis will be
+   linked. If opened from Case Details, the case can be preselected.
+   A link lets the user create a case if none exists.
+
+2. Select Analysis Mode
+   The three selectable cards are:
+
+   A. Syntax Segmentation
+      Runs Syntax U-Net to predict artery structures.
+
+   B. Stenosis Segmentation
+      Runs Attention U-Net V4 to predict stenosis-related regions. The
+      backend may also try Syntax U-Net to supply optional vessel
+      geometry. If the Syntax checkpoint is missing, stenosis inference
+      may still complete without Syntax-derived geometry.
+
+   C. Complete AI Analysis (Both Models)
+      Runs Syntax U-Net and Attention U-Net V4 on the same scan. Both
+      masks and associated results are retained separately; the masks
+      are not fused into one consensus image.
+
+3. Select image file
+   The file area accepts drag-and-drop or browse. It supports PNG, JPG,
+   JPEG; the selected file can be replaced or removed before processing.
+   The backend verifies the decoded content, extension/format match,
+   non-empty file, dimensions, and size.
+
+   LIMIT MISMATCH TO KNOW: the current frontend display defaults to a
+   50 MB limit, while the backend rejects files above 25 MiB. The backend
+   also limits dimensions to 8192 pixels per side and 40 million total
+   pixels. Use a file no larger than the backend limit for a reliable
+   demo. The file input does not accept DICOM or TIFF.
+
+4. Run and progress
+   The submit button text changes for Syntax, Stenosis, or Combined.
+   During upload/analysis the controls are disabled and a progress bar
+   is shown. The backend upload and inference are synchronous from the
+   API caller's perspective; wait for success or an explicit error.
+
+5. Result summary and images
+   After a successful save, Upload Scan shows the file/case and model
+   used, the original image, selected model overlay, and selected
+   segmentation mask. Depending on mode/output it can also show:
+     - A separate Attention U-Net mask for Combined
+     - Stenosis probability map for Stenosis or Combined
+     - Candidate localization image for Combined
+     - Geometry-based narrowing table and report exports when available
+   Mask white pixels represent predicted foreground and black pixels
+   background. Overlay colors are for display, not ground-truth labels.
+
+6. Geometry table and downloads
+   When a successful Syntax-derived geometry report is available, the
+   page can show evaluated branches, returned results, provisional
+   severity distribution, and reference-quality labels. Download JSON
+   and Download CSV are offered when data exists. The page warns that
+   estimates come from predicted 2D vessel-mask geometry.
+
+7. Next actions
+   The page provides View Updated Case and Upload Another Scan after
+   completion. Cancel returns to Case History while processing is not
+   active.
+
+----------------------------------------------------------------------
+PART 6: MODEL WORKFLOWS - WHAT EACH OPTION DOES
+----------------------------------------------------------------------
+
+COMMON INFERENCE STEPS
+  1. Read the stored image in grayscale.
+  2. Convert uint8 pixel values to float32 and divide by 255.
+  3. Add batch/channel dimensions and pass the tensor through an existing
+     PyTorch checkpoint in evaluation mode.
+  4. Apply sigmoid to per-pixel logits to produce a probability-like
+     map.
+  5. Apply the workflow's configured threshold to produce a binary mask.
+  6. Resize the output probability map to the original dimensions if
+     required; save artifacts and analysis metadata.
+
+  The integrated path does not apply CLAHE or denoising. Probability
+  maps are not calibrated clinical confidence.
+
+A. SYNTAX-ONLY WORKFLOW
+  - Network: Syntax U-Net.
+  - Checkpoint: backend/results/unet_syntax_improved.pth.
+  - Threshold: 0.50.
+  - Main output: predicted artery/vessel mask, probability image, and
+    image overlay.
+  - Geometry: the Syntax mask can be cleaned, skeletonized, split into
+    branches, and used for pixel diameters and experimental narrowing.
+  - A missing Syntax checkpoint prevents Syntax inference.
+
+B. STENOSIS-ONLY WORKFLOW
+  - Network: Attention U-Net V4.
+  - Checkpoint: backend/results/attention_unet_stenosis_v4.pth.
+  - Threshold: 0.20.
+  - Main output: stenosis-related mask, probability image, and overlay.
+  - Candidate extraction: connected predicted regions are summarized by
+    bounding box, centroid, area, mean probability, and maximum
+    probability. The extraction minimum is 10 pixels.
+  - Localization: an experimental preview is generated from candidates.
+  - Optional geometry: the service attempts Syntax inference as a
+    supporting source. Candidate localization uses the Attention mask;
+    any vessel centerline/diameter/narrowing report uses the Syntax
+    vessel mask when available.
+
+C. COMBINED WORKFLOW
+  - Runs Syntax and Attention U-Net V4 on one source image.
+  - Saves separate Syntax and Attention masks, probability images, and
+    overlays, plus available candidate and geometry outputs.
+  - Syntax supports the vessel geometry/narrowing path; Attention
+    supports stenosis candidates/localization.
+  - Both model outputs are saved under one analysis ID, not blended or
+    voted into a consensus mask.
+
+----------------------------------------------------------------------
+PART 7: CASE DETAILS - FULL SAVED ANALYSIS
+----------------------------------------------------------------------
+
+1. Case navigation and case controls
+   Back to Case History returns to the list. Upload Scan is offered when
+   the case has no uploaded file. Preprocessing Status opens the separate
+   status page. Edit Case opens fields for case name, target vessel,
+   imaging modality, description, and research notes. Save Case Changes
+   writes the supported fields; Cancel Edit leaves edit mode. Delete
+   Case removes the case record and associated local case files.
+
+2. Saved analysis selector and PDF
+   The analysis selector lists saved runs by analysis ID, model name,
+   and status. Selecting a run loads that saved analysis; the panels and
+   PDF use the same selected analysis. Download PDF Report generates a
+   PDF from the saved case and analysis.
+
+3. Analysis Results summary
+   Displays the image ID, selected workflow, Syntax foreground pixel
+   count when available, and Stenosis foreground pixel count when
+   available. These are counts of predicted mask pixels, not accuracy
+   statistics.
+
+4. Preprocessing Results panels
+   The stored stages can include:
+     - Original uploaded image
+     - Grayscale image
+     - Normalized image
+     - Final model input representation
+   The page shows normalization method, tensor shape, and recorded
+   operations not applied. The model input is grayscale, normalized to
+   [0,1], with batch and channel dimensions.
+
+5. Original and model outputs
+   Available panels include the original angiogram, Syntax U-Net artery
+   mask, Attention U-Net V4 stenosis mask, stenosis probability map, and
+   candidate localization visualization. Which panels appear depends on
+   the saved workflow and artifacts.
+
+6. Candidate Extraction and Localization Details
+   Candidate tables show candidate ID, bounding box, centroid, area in
+   pixels, mean probability, and maximum probability. Localization
+   details show the backend's saved per-candidate output. A candidate is
+   not a confirmed stenosis.
+
+7. Segmentation overlay
+   Displays an overlay of the predicted Syntax artery mask when that
+   artifact is available. The overlay assists visual review; it is not
+   annotation truth.
+
+8. Combined Geometry Analysis Model selector
+   For a Combined analysis, the UI offers Syntax U-Net and Attention
+   U-Net V4 choices for viewing/running the post-processing presentation.
+   The narrowing estimate is separately calculated from the cleaned
+   Syntax vessel mask only.
+
+   When Attention U-Net V4 is active, the page explains that vessel
+   centerline and diameter outputs use the Syntax artery mask when
+   available. Do not claim that Attention's stenosis-region mask is a
+   vessel tree or that its centerline is an independently measured
+   stenosis centerline.
+
+9. Segmentation Post-processing
+   Run Post-processing requests the saved post-processing result for
+   the selected workflow. The result can include the cleaned mask,
+   component count, original/cleaned/removed foreground pixel counts,
+   and component area/bounding-box/centroid table.
+
+   Important implementation detail: the main persistent analysis
+   computes and saves these results during upload. Case Details
+   retrieves persisted results; this button does not rerun model
+   inference or retrain a network. If the requested output was not saved,
+   the API can report that it is unavailable.
+
+10. Centerline Extraction
+   Extract Centerline requests saved centerline data when available.
+   The result can show the line over the original and over the cleaned
+   mask, the source model, centerline pixel count, endpoints, junctions,
+   and mean/minimum/maximum diameter in pixels. If Syntax-derived
+   geometry is unavailable, the page can show the reason.
+
+11. Experimental Stenosis Percentage Estimation
+   Estimate Narrowing uses the cleaned Syntax mask, extracted centerline,
+   and branch-wise pixel diameter profiles. It is enabled when the
+   required Syntax post-processing exists. Results include extracted
+   and evaluated branch counts, measurement unit, branch records,
+   estimated narrowing, provisional severity, and reference quality.
+   Download JSON and Download CSV export saved report data when present.
+
+12. Grad-CAM
+   The user selects an image file and chooses Generate Grad-CAM for a
+   completed analysis. The API accepts PNG/JPG/JPEG and generates a
+   heatmap and overlay plus method/target-layer metadata. It is
+   experimental visualization, not clinical explainability or proof of
+   model reasoning.
+
+13. Uploaded File Information and disclaimer
+   Shows file name, size, dimensions, and uploaded timestamp where
+   available. The page includes a research disclaimer about experimental
+   results.
+
+----------------------------------------------------------------------
+PART 8: PREPROCESSING STATUS PAGE - IMPORTANT LIMITATION
+----------------------------------------------------------------------
+
+1. Stage cards
+   The UI lists five descriptive stages:
+     - Image Not Uploaded
+     - Awaiting Preprocessing
+     - Preprocessing In Progress
+     - Preprocessing Completed
+     - Preprocessing Failed
+   It counts cases by a frontend preprocessingStage field and displays
+   explanatory copy. Some stage descriptions mention DICOM/TIFF,
+   CLAHE, artifact attenuation, or resizing to 512 x 512.
+
+2. Case log and buttons
+   The log lists case ID, case name, stage, attached scan, Process Next
+   Stage, and Details. Upload New Scan navigates to Upload Scan.
+
+3. Do not describe the stage labels as completed backend work
+   The Process Next Stage handler tries to update a preprocessingStage
+   field, but the current local case API rejects that field. The button
+   is not the inference workflow and should not be relied on in a live
+   demo. Its screen copy is not evidence that CLAHE, resizing, DICOM
+   processing, or denoising happens.
+
+4. Actual image preparation
+   The implemented inference path begins at Upload Scan. It decodes a
+   supported image as grayscale and divides pixel values by 255. The
+   saved preprocessing metadata states that contrast enhancement and
+   denoising were not applied.
+
+----------------------------------------------------------------------
+PART 9: WHAT IS SAVED AND WHERE
+----------------------------------------------------------------------
+
+Database (SQLite by default):
+  User, refresh-token metadata, Case, UploadedImage, Analysis,
+  SegmentationResult, GeometryResult, and StenosisResult records.
+
+Local files (default backend/data):
+  uploads/<user>/<case>/              original uploaded image files
+  results/<user>/<case>/<analysis>/   masks, maps, overlays, reports
+
+The database keeps paths and structured metadata; result images are
+local files. Analyses are associated with a stable analysis ID so a case
+can have multiple saved runs. Protected API routes verify case ownership
+before returning stored images and artifacts.
+
+Expected inference checkpoints:
+  backend/results/unet_syntax_improved.pth
+  backend/results/attention_unet_stenosis_v4.pth
+
+If a required checkpoint is missing or incompatible, that inference
+fails and is not reported as successfully completed. In Stenosis-only
+mode, a missing Syntax checkpoint can remove optional geometry while
+Attention U-Net inference still runs.
+
+----------------------------------------------------------------------
+PART 10: TRAINING, EVALUATION, AND OLDER EXPERIMENTS
+----------------------------------------------------------------------
+
+The repository includes training variants, mask-generation and
+annotation checks, model evaluation and comparison scripts, stenosis
+candidate investigations, classifier/YOLO experiments, threshold tests,
+and visualization tools. These scripts support development/research;
+they are not all buttons in the web application.
+
+For example, the root train_unet.py reads local ARCADE image/mask pairs,
+normalizes grayscale images, uses a combined BCE/Dice loss, and saves a
+U-Net state-dict checkpoint. The web app loads configured checkpoint
+files for inference; it does not train a model during a user's upload.
+The ARCADE dataset is not included in the repository.
+
+Older backend modules also define standalone /api/analysis routes. The
+integrated local app registers the versioned authentication, users,
+cases, dashboard, images, and persistent case-analysis routes from
+backend/app/main.py. Do not assume every standalone or backup endpoint
+is active in the current frontend.
+
+----------------------------------------------------------------------
+THINGS TO CHECK BEFORE A DEMONSTRATION
+----------------------------------------------------------------------
+
+1. Use a non-sensitive, authorized PNG/JPG/JPEG sample image.
+2. Confirm the local backend and frontend start and can reach each other.
+3. Confirm the model checkpoint needed by each selected analysis exists.
+4. Keep the upload under 25 MiB even if the frontend says 50 MB.
+5. Do not select DICOM as a case modality and then expect DICOM upload to
+   work. Modality selection is metadata; ingestion is PNG/JPG/JPEG.
+6. Use the actual Upload Scan workflow. Avoid relying on Process Next
+   Stage in Preprocessing Status.
+7. Demo dynamic current values; do not copy old case counts, IDs, image
+   sizes, candidate counts, or geometry metrics as expected outputs.
+8. Explain that Syntax and stenosis masks are separate in Combined mode.
+9. Explain that geometry/narrowing is pixel-based, uses Syntax vessel
+   geometry when present, and is not a clinical measurement.
+10. Avoid claiming verified performance metrics; the Dashboard says the
+    evaluation evidence needs reconciliation.
+
+----------------------------------------------------------------------
+SHORT, ACCURATE DESCRIPTION FOR THE TEAM
+----------------------------------------------------------------------
+
+"ArteryAI is a local research application for organizing coronary
+angiography image cases, running existing Syntax U-Net and Attention
+U-Net V4 segmentation checkpoints, visualizing their separate outputs,
+and saving results for later review. Syntax focuses on predicted vessel
+structure; Attention U-Net V4 predicts stenosis-related regions; Combined
+runs both on one image without fusing their masks. The application also
+provides experimental candidate localization, pixel-based geometry,
+case history, and report exports. It is a research/demo prototype and
+its outputs are not clinically validated."
+
+======================================================================
+END OF SCREEN-BY-SCREEN PROJECT REFERENCE
+======================================================================
